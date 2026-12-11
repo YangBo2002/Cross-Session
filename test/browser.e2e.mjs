@@ -412,7 +412,7 @@ test("browser can publish to a mounted path and view and download in a separate 
   await checkMessageSides(dialog.locator(".transcript"));
   await checkMessageMarkdown(dialog.locator(".transcript"));
   assert.equal(await dialog.getByText("QA-NEON-41", { exact: false }).count(), 0);
-  await dialog.getByText("中间有消息未分享", { exact: true }).waitFor();
+  assert.equal(await dialog.getByText("中间有消息未分享", { exact: true }).count(), 0);
   assert.equal(await dialog.locator(".message").filter({ hasText: "结论是最多重试两次。" }).getByText("工具记录", { exact: false }).count(), 0);
   await dialog.getByRole("textbox", { name: "分享标题" }).fill("双来源排查记录");
   await dialog.getByRole("textbox", { name: "分享说明（可选）" }).fill("发来核对重试次数。\n请查看构图与验证结果。");
@@ -429,12 +429,17 @@ test("browser can publish to a mounted path and view and download in a separate 
   await stop(local);
   const recipient = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
   const reader = await recipient.newPage();
+  const toolRequests = [];
+  reader.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.includes("/tools/")) toolRequests.push(path);
+  });
   reader.on("pageerror", (error) => pageErrors.push(error.message));
   await reader.goto(url);
   await reader.getByRole("heading", { name: "双来源排查记录" }).waitFor();
   await reader.getByText("发来核对重试次数。 请查看构图与验证结果。", { exact: true }).waitFor();
-  await reader.getByText("中间有消息未分享", { exact: true }).waitFor();
   await reader.getByText("结论是最多重试两次。").waitFor();
+  assert.equal(await reader.getByText("中间有消息未分享", { exact: true }).count(), 0);
   await reader.waitForFunction(() =>
     Array.from(document.querySelectorAll(".message img")).every((image) => image.naturalWidth === 12) &&
     document.querySelectorAll(".message img").length === 2);
@@ -457,8 +462,16 @@ test("browser can publish to a mounted path and view and download in a separate 
   assert.equal(await nativeImage.evaluate(async (node) => { await node.decode(); return node.naturalWidth; }), 12);
   await reader.getByRole("button", { name: /Claude Code/ }).click();
   await reader.getByRole("heading", { name: "我会运行重试测试。" }).waitFor();
+  assert.deepEqual(toolRequests, []);
+  await reader.route("**/tools/1", (route) => route.fulfill({ status: 502, json: { error: "临时加载失败" } }), { times: 1 });
+  await reader.locator("summary").filter({ hasText: "工具记录" }).click();
+  await reader.getByRole("alert").getByRole("button", { name: "重试" }).click();
+  await reader.getByText("测试通过", { exact: true }).waitFor();
+  await reader.locator("summary").filter({ hasText: "工具记录" }).click();
   await reader.locator("summary").filter({ hasText: "工具记录" }).click();
   await reader.getByText("测试通过", { exact: true }).waitFor();
+  const toolPath = new URL(url).pathname.replace("/s/", "/api/shares/") + "/tools/1";
+  assert.deepEqual(toolRequests, [toolPath, toolPath]);
   if (screenshotDir) await reader.screenshot({ path: join(screenshotDir, "recipient-mobile.png") });
   const item = reader.waitForEvent("download");
   await reader.getByRole("link", { name: "下载 ZIP" }).click();
@@ -469,15 +482,13 @@ test("browser can publish to a mounted path and view and download in a separate 
   assert.deepEqual(share.sessions.map((session) => session.messages.length), [3, 1, 1]);
   assert.deepEqual(share.sessions[0].messages.map((message) => message.role), ["user", "assistant", "assistant"]);
   assert.equal(share.sessions[0].messages[1].subagents[0].title, "子代理 · Ada");
-  assert.equal(share.sessions[0].messages[1].gapBefore, true);
-  assert.equal(share.sessions[0].messages[2].gapBefore, undefined);
   assert.deepEqual(share.sessions[0].messages[2].tools, []);
   assert.equal(share.sessions[1].messages[0].tools[0].output, "测试通过");
   assert.equal(Object.keys(entries).filter((entry) => entry.startsWith("images/")).length, 4);
   assert.match(strFromU8(entries["sessions/01-codex.md"]), /> ### 子代理 · Ada/);
-  assert.match(strFromU8(entries["sessions/01-codex.md"]), /> 中间有消息未分享/);
+  assert.doesNotMatch(strFromU8(entries["sessions/01-codex.md"]), /中间有消息未分享/);
   assert.match(strFromU8(entries["sessions/01-codex.md"]), /> 发来核对重试次数。/);
   assert.match(strFromU8(entries["sessions/01-codex.md"]), /\| 支付超时 \| 通过 \| !\[故障构图\]\(\.\.\/images\/[a-f0-9]{32}\.png\)/);
-  assert.doesNotMatch(JSON.stringify(share), /QA-NEON-41|429 reproduced/);
+  assert.doesNotMatch(JSON.stringify(share), /QA-NEON-41|429 reproduced|"gapBefore"/);
   assert.deepEqual(pageErrors, []);
 });

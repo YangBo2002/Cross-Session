@@ -34,15 +34,16 @@ const baseMessageSchema = z.strictObject({
   at: z.number().finite().optional(),
   attachments: z.array(attachmentSchema),
   tools: z.array(toolSchema),
-  gapBefore: z.literal(true).optional(),
 });
 export type Subagent = { id: string; title: string; messages: Message[] };
 export type Message = z.infer<typeof baseMessageSchema> & { subagents?: Subagent[] };
 export const messageSchema: z.ZodType<Message> = baseMessageSchema.extend({
+  // Accept shares created by older senders without exposing this field in parsed messages.
+  gapBefore: z.literal(true).optional(),
   subagents: z.array(z.strictObject({
     id: z.string().min(1), title: z.string().min(1), messages: z.array(z.lazy(() => messageSchema)),
   })).optional(),
-});
+}).transform(({ gapBefore: _gapBefore, ...message }) => message);
 export type ToolRecord = z.infer<typeof toolSchema>;
 export type MessageLink = { turnId?: string; queryId?: string };
 

@@ -120,8 +120,6 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .message.activity { padding-block: 8px; color: var(--muted); }
 .message.selected { border-color: #7386db; box-shadow: inset 3px 0 #5069d7; }
 .message.located-message { outline: 2px solid #b07b24; outline-offset: 3px; }
-.transcript-gap { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
-.transcript-gap::before, .transcript-gap::after { content: ""; flex: 1; border-top: 1px dashed #bac5d7; }
 .message-header { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-bottom: 6px; font-size: 12px; }
 .role-label { font-weight: 680; color: #2f4671; }
 .message.assistant .role-label { color: #4d5869; }

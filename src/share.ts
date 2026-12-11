@@ -50,7 +50,6 @@ function fenced(value: string): string {
 
 function markdownMessage(message: Message, images: Map<string, string>): string {
   const lines = ["## " + (message.role === "user" ? "用户" : "助手")];
-  if (message.gapBefore) lines.unshift("> 中间有消息未分享");
   if (message.at !== undefined) {
     const date = new Date(message.at);
     if (Number.isFinite(date.getTime())) lines.push(date.toISOString());

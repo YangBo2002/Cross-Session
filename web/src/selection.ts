@@ -1,6 +1,6 @@
 import type { Harness, Message, MessageLink, MessageLocation, Session, Share, Subagent } from "../../src/model.js";
 
-type Position = { ordinal: number; before: number; hasBody: boolean; previousBody: number; nextBody: number };
+type Position = { ordinal: number; hasBody: boolean; previousBody: number; nextBody: number };
 type Branch = { id: string; title: string; messageId: string; at?: number; position: Position };
 export type Scope = { items: Message[]; path: Branch[]; positions: Position[] };
 export type Choice = {
@@ -11,14 +11,10 @@ export type Choice = {
 export const hasBody = (message: Message) => Boolean(message.text.trim() || message.attachments.length);
 
 export function positions(items: Message[]): Position[] {
-  let before = 0;
   let previousBody = -1;
   const result = items.map((message, ordinal) => {
-    const position = { ordinal, before, hasBody: hasBody(message), previousBody, nextBody: -1 };
-    if (position.hasBody) {
-      before++;
-      previousBody = ordinal;
-    }
+    const position = { ordinal, hasBody: hasBody(message), previousBody, nextBody: -1 };
+    if (position.hasBody) previousBody = ordinal;
     return position;
   });
   let nextBody = -1;
@@ -174,14 +170,11 @@ function draftMessage(messages: Map<string, DraftMessage>, id: string, position:
 }
 
 function shareMessages(draft: Map<string, DraftMessage>): Message[] {
-  let previous: Position | undefined;
   return Array.from(draft).sort(([, a], [, b]) => a.position.ordinal - b.position.ordinal).map(([id, entry]) => {
     const choice = entry.choice;
     const message: Message = choice?.message ?? { id, at: entry.at, role: "assistant", text: "", attachments: [], tools: [] };
     const subagents = Array.from(entry.branches.values(), ({ id, title, messages }) => ({ id, title, messages: shareMessages(messages) }));
-    const gapBefore = previous && entry.position.before > previous.before + Number(previous.hasBody) ? true : undefined;
-    previous = entry.position;
-    return { ...message, gapBefore, tools: choice?.includeTools ? message.tools : [], subagents: subagents.length ? subagents : undefined };
+    return { ...message, tools: choice?.includeTools ? message.tools : [], subagents: subagents.length ? subagents : undefined };
   });
 }
 

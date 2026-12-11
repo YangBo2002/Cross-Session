@@ -1,6 +1,6 @@
 {
   "name": "cross-session",
-  "version": "0.1.15",
+  "version": "0.1.18",
   "description": "Find local agent sessions and share selected messages in one link",
   "type": "module",
   "engines": {

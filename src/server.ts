@@ -4,9 +4,10 @@ import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { harnesses, messageTree, shareSchema } from "./model.js";
-import type { Harness, ImageAsset, Share } from "./model.js";
+import type { Harness, ImageAsset, Message, Share, ToolRecord } from "./model.js";
 import { decodeAsset, readImage } from "./images.js";
 import { download, shareId, ShareStore } from "./share.js";
+import { locationKey } from "./search.js";
 import type { SourceIndex } from "./sources/index.js";
 import { object } from "./sources/common.js";
 
@@ -215,6 +216,21 @@ export function createLocalServer(index: SourceIndex, shareUrl?: string): Server
   });
 }
 
+function readerMessages(messages: Message[]): Message[] {
+  return messages.map((message) => ({
+    ...message,
+    tools: message.tools.map(({ id, name, failed }) => ({ id, name, failed })),
+    subagents: message.subagents?.map((child) => ({ ...child, messages: readerMessages(child.messages) })),
+  }));
+}
+
+function collectToolDetails(messages: Message[], tools: Record<string, ToolRecord[]>, branch: string[] = []): void {
+  for (const message of messages) {
+    if (message.tools.length) tools[locationKey({ branch, messageId: message.id })] = message.tools;
+    for (const child of message.subagents ?? []) collectToolDetails(child.messages, tools, [...branch, child.id]);
+  }
+}
+
 export function createShareServer(store: ShareStore, publicUrl: () => string): Server {
   return appServer(async (request, response, url) => {
     const publicBase = new URL(publicUrl());
@@ -233,7 +249,7 @@ export function createShareServer(store: ShareStore, publicUrl: () => string): S
       return true;
     }
     if (request.method !== "GET") return false;
-    const api = /^\/api\/shares\/([a-zA-Z0-9-]+)$/.exec(route);
+    const api = /^\/api\/shares\/([a-zA-Z0-9-]+)(?:\/tools\/(\d+))?$/.exec(route);
     const image = /^\/s\/([a-zA-Z0-9-]+)\/images\/([a-f0-9]{32})$/.exec(route);
     if (image) {
       const record = await store.get(image[1]);
@@ -247,8 +263,19 @@ export function createShareServer(store: ShareStore, publicUrl: () => string): S
     if (api) {
       const record = await store.get(api[1]);
       if (!record) throw new HttpError(404, "分享链接不存在");
+      if (api[2] !== undefined) {
+        const session = record.share.sessions[Number(api[2])];
+        if (!session) throw new HttpError(404, "分享中没有这个会话");
+        const tools: Record<string, ToolRecord[]> = {};
+        collectToolDetails(session.messages, tools);
+        json(response, 200, { tools });
+        return true;
+      }
       const { images: _images, ...share } = record.share;
-      json(response, 200, { ...record, share });
+      const sessions = url.searchParams.get("view") === "reader"
+        ? share.sessions.map((session) => ({ ...session, messages: readerMessages(session.messages) }))
+        : share.sessions;
+      json(response, 200, { ...record, share: { ...share, sessions } });
       return true;
     }
     if (view?.[2]) {

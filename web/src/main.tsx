@@ -2,13 +2,13 @@ import { lazy, memo, startTransition, StrictMode, Suspense, useCallback, useEffe
 import type { FormEvent, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { harnesses, harnessNames } from "../../src/harness.js";
-import type { DiscoverResponse, Harness, Message, MessageLocation, Session, Share } from "../../src/model.js";
+import type { DiscoverResponse, Harness, Message, MessageLocation, Session, Share, ToolRecord } from "../../src/model.js";
 import { locateMessages, locationKey, matchesMessage, searchTerms } from "../../src/search.js";
 import { date } from "./date.js";
 import { choiceKey, contextIndices, groupChoices, locationOf, messageLabel, positions, queryGroups,
   saveChoices, selectAll, selectQuery, selectSubagents, subagentsSelected, toShare } from "./selection.js";
 import type { Choice, QueryGroup, Scope } from "./selection.js";
-import type { Jump } from "./message-card.js";
+import type { Jump, LoadTools } from "./message-card.js";
 import "./style.css";
 
 type Index = DiscoverResponse & { canPublish: boolean };
@@ -50,18 +50,20 @@ function Brand() {
   return <div className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span><strong>Cross-Session</strong></div>;
 }
 
-const MessageTranscript = lazy(() => import("./message-card.js"));
+const loadTranscript = () => import("./message-card.js");
+const MessageTranscript = lazy(loadTranscript);
 const localImages = "/api/images/";
 
-const Transcript = memo(function Transcript({ items, session, selected, onSelect, onContext, onTools, onSubagents, jump, imageBase = localImages }: {
+const Transcript = memo(function Transcript({ items, session, selected, onSelect, onContext, onTools, onSubagents, jump, loadTools, imageBase = localImages }: {
   items: Message[]; session?: Session; selected?: Map<string, Choice>; imageBase?: string; jump?: Jump;
+  loadTools?: LoadTools;
   onSelect?: (session: Session, scope: Scope, index: number, extend: boolean, checked: boolean) => void;
   onContext?: (session: Session, scope: Scope, indices: number[]) => void;
   onTools?: (key: string) => void;
   onSubagents?: (session: Session, scope: Scope, index: number, checked: boolean) => void;
 }) {
   return <Suspense fallback={<p role="status">正在加载消息…</p>}>
-    <MessageTranscript items={items} imageBase={imageBase} jump={jump} controls={session && onSelect && ((scope, index) => {
+    <MessageTranscript items={items} imageBase={imageBase} jump={jump} loadTools={loadTools} controls={session && onSelect && ((scope, index) => {
       const key = choiceKey(session.id, locationOf(scope.path, scope.items[index].id));
       const chosen = selected?.get(key);
       const hasSubagents = Boolean(scope.items[index].subagents?.length);
@@ -79,9 +81,19 @@ const Transcript = memo(function Transcript({ items, session, selected, onSelect
   </Suspense>;
 });
 
-function ShareContents({ share, imageBase }: { share: Share; imageBase?: string }) {
+function ShareContents({ share, imageBase, shareApi }: { share: Share; imageBase?: string; shareApi?: string }) {
   const [current, setCurrent] = useState(0);
   const session = share.sessions[current] ?? share.sessions[0];
+  const loadTools = useMemo(() => {
+    if (!shareApi) return undefined;
+    let request: Promise<Record<string, ToolRecord[]>> | undefined;
+    return async (key: string) => {
+      request ??= api<{ tools: Record<string, ToolRecord[]> }>(shareApi + "/tools/" + current)
+        .then((result) => result.tools)
+        .catch((error) => { request = undefined; throw error; });
+      return (await request)[key] ?? [];
+    };
+  }, [shareApi, current]);
   return <div className="share-contents">
     {share.sessions.length > 1 && <nav className="share-tabs" aria-label="分享中的会话">
       {share.sessions.map((entry, index) =>
@@ -90,7 +102,7 @@ function ShareContents({ share, imageBase }: { share: Share; imageBase?: string 
     </nav>}
     <div className="shared-session">
       <div className="shared-session-heading"><Badge harness={session.harness} /><h2>{session.title}</h2></div>
-      <Transcript key={current} items={session.messages} imageBase={imageBase} />
+      <Transcript key={current} items={session.messages} imageBase={imageBase} loadTools={loadTools} />
     </div>
   </div>;
 }
@@ -595,20 +607,22 @@ function Reader({ id }: { id: string }) {
   const [share, setShare] = useState<Share>();
   const [error, setError] = useState("");
   const sharePath = basePath + "/s/" + encodeURIComponent(id);
+  const shareApi = "/api/shares/" + encodeURIComponent(id);
   useEffect(() => {
     const controller = new AbortController();
-    void api<{ share: Share }>("/api/shares/" + encodeURIComponent(id), { signal: controller.signal })
+    void loadTranscript().catch(() => {});
+    void api<{ share: Share }>(shareApi + "?view=reader", { signal: controller.signal })
       .then((result) => { document.title = result.share.title + " · Cross-Session"; setShare(result.share); })
       .catch((failure) => { if (!controller.signal.aborted) setError(errorText(failure)); });
     return () => controller.abort();
-  }, [id]);
+  }, [shareApi]);
   const count = share?.sessions.reduce((total, session) => total + session.messages.length, 0);
   return <div className="reader">
     <header className="topbar"><Brand />{share && <a className="button primary" href={sharePath + "/download"}>下载 ZIP</a>}</header>
     {share ? <main className="reader-main">
       <header className="reader-heading"><h1>{share.title}</h1><p>{share.sessions.length} 个会话 · {count} 条消息</p></header>
       {share.note && <p className="reader-note">{share.note}</p>}
-      <ShareContents share={share} imageBase={sharePath + "/images/"} />
+      <ShareContents share={share} imageBase={sharePath + "/images/"} shareApi={shareApi} />
     </main> : <p className="notice" role={error ? "alert" : "status"}>{error || "正在打开分享…"}</p>}
   </div>;
 }

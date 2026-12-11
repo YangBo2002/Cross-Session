@@ -1,11 +1,12 @@
-import { Fragment, memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import type { Message, MessageLocation, ToolRecord } from "../../src/model.js";
+import { locationKey } from "../../src/search.js";
 import { date } from "./date.js";
-import { hasBody, positions } from "./selection.js";
+import { hasBody, locationOf, positions } from "./selection.js";
 import type { Scope } from "./selection.js";
 
 function Fold({ label, count, className, children, reveal }: {
@@ -31,6 +32,23 @@ function ToolRecords({ records }: { records: ToolRecord[] }) {
     {tool.input !== undefined && <><small>输入</small><pre>{tool.input}</pre></>}
     {tool.output !== undefined && <><small>结果</small><pre>{tool.output}</pre></>}
   </section>)}</div>;
+}
+
+export type LoadTools = (key: string) => Promise<ToolRecord[]>;
+
+function SharedToolRecords({ load, messageKey }: { load: LoadTools; messageKey: string }) {
+  const [result, setResult] = useState<{ records: ToolRecord[] } | { error: true }>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void load(messageKey).then((records) => { if (active) setResult({ records }); })
+      .catch(() => { if (active) setResult({ error: true }); });
+    return () => { active = false; };
+  }, [load, messageKey, attempt]);
+  if (!result) return <p role="status">正在加载工具记录…</p>;
+  if ("error" in result) return <p role="alert">工具记录加载失败 <button type="button" className="context-button"
+    onClick={() => { setResult(undefined); setAttempt((previous) => previous + 1); }}>重试</button></p>;
+  return <ToolRecords records={result.records} />;
 }
 
 const imageMarker = /^cross-session-image:([a-f0-9]{32})$/;
@@ -75,9 +93,9 @@ type Controls = {
 type TranscriptControls = (scope: Scope, index: number) => Controls;
 
 function MessageCard({ message, includeTools, includeSubagents, onSelect, onTools, onSubagents,
-  onContext, imageBase, toolsExpanded, jump, scope, position, controls }: Controls & {
+  onContext, imageBase, toolsExpanded, jump, scope, position, controls, loadTools }: Controls & {
   message: Message; imageBase: string; toolsExpanded?: boolean; jump?: Jump;
-  scope: Scope; position: Scope["positions"][number]; controls?: TranscriptControls;
+  scope: Scope; position: Scope["positions"][number]; controls?: TranscriptControls; loadTools?: LoadTools;
 }) {
   const selected = includeTools !== undefined;
   const time = date(message.at);
@@ -86,6 +104,8 @@ function MessageCard({ message, includeTools, includeSubagents, onSelect, onTool
     : message.subagents?.length ? message.tools[0]?.name || "子代理活动" : "工具活动";
   const images = message.attachments.filter((item) => item.imageId && !item.inline);
   const otherAttachments = message.attachments.filter((item) => !item.imageId);
+  const tools = loadTools ? <SharedToolRecords load={loadTools} messageKey={locationKey(locationOf(scope.path, message.id))} />
+    : <ToolRecords records={message.tools} />;
   const card = useRef<HTMLElement>(null);
   const target = jump?.location.branch.length === 0 && jump.location.messageId === message.id ? jump.request : undefined;
   useEffect(() => {
@@ -119,40 +139,37 @@ function MessageCard({ message, includeTools, includeSubagents, onSelect, onTool
         request: jump.request, location: { ...jump.location, branch: jump.location.branch.slice(1) },
       } : undefined;
       return <Fold key={child.id} label={child.title} className="subagent-details" reveal={childJump?.request}>
-        <MessageTranscript items={child.messages} imageBase={imageBase} controls={controls} jump={childJump}
+        <MessageTranscript items={child.messages} imageBase={imageBase} controls={controls} jump={childJump} loadTools={loadTools}
           path={[...scope.path, { id: child.id, title: child.title, messageId: message.id, at: message.at, position }]} />
       </Fold>;
     })}
-    {message.tools.length > 0 && (toolsExpanded ? <ToolRecords records={message.tools} />
-      : <Fold label="工具记录" count={message.tools.length} className="tool-details"><ToolRecords records={message.tools} /></Fold>)}
+    {message.tools.length > 0 && (toolsExpanded ? tools
+      : <Fold label="工具记录" count={message.tools.length} className="tool-details">{tools}</Fold>)}
   </article>;
 }
 
 const rootPath: Scope["path"] = [];
 
-export default function MessageTranscript({ items, imageBase, controls, jump, path = rootPath }: {
-  items: Message[]; imageBase: string; controls?: TranscriptControls; jump?: Jump; path?: Scope["path"];
+export default function MessageTranscript({ items, imageBase, controls, jump, loadTools, path = rootPath }: {
+  items: Message[]; imageBase: string; controls?: TranscriptControls; jump?: Jump; loadTools?: LoadTools; path?: Scope["path"];
 }) {
   const scope = useMemo(() => ({ items, path, positions: positions(items) }), [items, path]);
   const rows: { start: number; items: Message[]; toolsOnly: boolean }[] = [];
   items.forEach((message, index) => {
     const toolsOnly = !message.text.trim() && !message.attachments.length && !message.subagents?.length && message.tools.length > 0;
     const previous = rows.at(-1);
-    if (toolsOnly && previous?.toolsOnly && !message.gapBefore) previous.items.push(message);
+    if (toolsOnly && previous?.toolsOnly) previous.items.push(message);
     else rows.push({ start: index, items: [message], toolsOnly });
   });
   return <div className="transcript">{rows.map((row) => {
     const entries = row.items.map((message, index) => {
       const ordinal = row.start + index;
       return <MessageCard key={message.id} message={message} imageBase={imageBase} scope={scope}
-        position={scope.positions[ordinal]} toolsExpanded={row.toolsOnly} jump={jump} controls={controls} {...controls?.(scope, ordinal)} />;
+        position={scope.positions[ordinal]} toolsExpanded={row.toolsOnly} jump={jump} controls={controls} loadTools={loadTools} {...controls?.(scope, ordinal)} />;
     });
     const reveal = jump?.location.branch.length === 0 && row.items.some((message) => message.id === jump.location.messageId)
       ? jump.request : undefined;
-    return <Fragment key={row.items[0].id}>
-      {row.items[0].gapBefore && <p className="transcript-gap">中间有消息未分享</p>}
-      {row.toolsOnly ? <Fold label="工具记录" className="tool-activity" reveal={reveal}
-        count={row.items.reduce((count, message) => count + message.tools.length, 0)}>{entries}</Fold> : entries[0]}
-    </Fragment>;
+    return row.toolsOnly ? <Fold key={row.items[0].id} label="工具记录" className="tool-activity" reveal={reveal}
+      count={row.items.reduce((count, message) => count + message.tools.length, 0)}>{entries}</Fold> : entries[0];
   })}</div>;
 }

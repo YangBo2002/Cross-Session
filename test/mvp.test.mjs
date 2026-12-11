@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -120,6 +120,14 @@ test("publishes just the selected snapshots, survives sender and service restart
     title: "支付超时测试分享",
     sessions: [select("codex", [0, 3]), select("claude-code", [1])],
   }));
+  payload.sessions[0].messages[1].subagents = [{ id: "child", title: "旧版子代理", messages: [
+    { id: "child-reply", role: "assistant", text: "子代理验证结果。", attachments: [], tools: [
+      { id: "child-tool", name: "检查", output: "子代理工具完整结果" },
+    ] },
+  ] }];
+  const legacyPayload = structuredClone(payload);
+  legacyPayload.sessions[0].messages[1].gapBefore = true;
+  legacyPayload.sessions[0].messages[1].subagents[0].messages[0].gapBefore = true;
   const store = new ShareStore(join(root, "shares"));
   await store.initialize();
   let shareUrl;
@@ -136,9 +144,13 @@ test("publishes just the selected snapshots, survives sender and service restart
   shareServer = createShareServer(store, () => shareUrl);
   await open(shareServer, sharePort);
   assert.equal((await post(senderUrl, "/api/publish", { ...payload, sourceLog: "unexpected" })).status, 400);
-  const created = await post(senderUrl, "/api/publish", payload);
+  const created = await post(senderUrl, "/api/publish", legacyPayload);
   assert.equal(created.status, 201);
   const receipt = await created.json();
+  const storedPath = join(root, "shares", receipt.id + ".json");
+  const fresh = JSON.parse(await readFile(storedPath, "utf8"));
+  assert.deepEqual(fresh.share, payload);
+  await writeFile(storedPath, JSON.stringify({ ...fresh, share: legacyPayload }));
   await close(sender);
   await close(shareServer);
   shareServer = createShareServer(new ShareStore(join(root, "shares")), () => shareUrl);
@@ -147,9 +159,17 @@ test("publishes just the selected snapshots, survives sender and service restart
   const page = await fetch(receipt.url);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Cross-Session/);
-  const record = await (await fetch(shareUrl + "/api/shares/" + receipt.id)).json();
+  const shareApi = shareUrl + "/api/shares/" + receipt.id;
+  const record = await (await fetch(shareApi)).json();
   assert.deepEqual(record.share, payload);
   assert.doesNotMatch(JSON.stringify(record), /QA-NEON-41|补充要求/);
+  const reader = await (await fetch(shareApi + "?view=reader")).json();
+  assert.equal(reader.share.sessions[0].messages[1].subagents[0].messages[0].tools[0].name, "检查");
+  assert.doesNotMatch(JSON.stringify(reader), /429 reproduced|子代理工具完整结果|"gapBefore"/);
+  const details = await (await fetch(shareApi + "/tools/0")).json();
+  assert.deepEqual(details.tools[JSON.stringify(["child", "child-reply"])],
+    payload.sessions[0].messages[1].subagents[0].messages[0].tools);
+  assert.equal((await fetch(shareApi + "/tools/2")).status, 404);
   assert.equal((await fetch(shareUrl + "/api/sessions")).status, 404);
 
   const file = await fetch(receipt.url + "/download");
@@ -158,5 +178,5 @@ test("publishes just the selected snapshots, survives sender and service restart
   assert.deepEqual(JSON.parse(strFromU8(entries["share.json"])), payload);
   assert.deepEqual(Object.keys(entries).sort(), ["sessions/01-codex.md", "sessions/02-claude-code.md", "share.json"]);
   assert.match(strFromU8(entries["sessions/01-codex.md"]), /429 reproduced/);
-  assert.doesNotMatch(strFromU8(entries["sessions/01-codex.md"]), /QA-NEON-41|补充要求/);
+  assert.doesNotMatch(strFromU8(entries["sessions/01-codex.md"]), /QA-NEON-41|补充要求|中间有消息未分享/);
 });
