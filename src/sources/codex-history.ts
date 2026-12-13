@@ -6,6 +6,7 @@ import { columns, makeSession, object, readJson, str, tableExists, Timeline, tim
 import type { Entry } from "./common.js";
 import { codexEvent, codexTitle } from "./jsonl.js";
 import { rememberCodexOrigin } from "./codex-relations.js";
+import { linkCodexImages } from "./codex-images.js";
 
 export const codexHistoryFile = /^thread_history_\d+\.sqlite$/;
 export const codexRolloutFile = /^rollout-.*\.jsonl(?:\.zst(?:d)?)?$/;
@@ -28,16 +29,20 @@ function readThreadMetadata(path: string): Map<string, Entry> | undefined {
   }
 }
 
-const detailSources = new WeakMap<Session, { path: string; modifiedAt: number; threadId: string }>();
+const detailSources = new WeakMap<Session, { path: string; modifiedAt: number; threadId: string; rollouts: string[] }>();
 
-export function readCodexHistory(path: string, modifiedAt: number, report?: (path: string, error: unknown) => void): Session[] {
-  return projectHistory(path, modifiedAt, undefined, report);
+export function readCodexHistory(path: string, modifiedAt: number, report?: (path: string, error: unknown) => void,
+  rollouts?: Map<string, string[]>): Session[] {
+  return projectHistory(path, modifiedAt, undefined, report, rollouts);
 }
 
 export function loadCodexDetail(summary: Session): Session {
   const source = detailSources.get(summary);
   if (!source) return summary;
-  return projectHistory(source.path, source.modifiedAt, source.threadId)[0] ?? summary;
+  const detail = projectHistory(source.path, source.modifiedAt, source.threadId)[0];
+  if (!detail) return summary;
+  linkCodexImages(detail, source.rollouts);
+  return detail;
 }
 
 function projectHistory(
@@ -45,6 +50,7 @@ function projectHistory(
   modifiedAt: number,
   threadId?: string,
   report?: (path: string, error: unknown) => void,
+  rollouts?: Map<string, string[]>,
 ): Session[] {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
@@ -60,7 +66,7 @@ function projectHistory(
       report?.(join(dirname(path), "state_5.sqlite"), error);
     }
     const time = available.has("created_at_ms") ? "created_at_ms" : "null";
-    const turn = threadId && available.has("turn_id") ? "turn_id" : "null";
+    const turn = available.has("turn_id") ? "turn_id" : "null";
     const typeFilter = threadId
       ? "('userMessage','agentMessage','commandExecution','imageGeneration','mcpToolCall','dynamicToolCall',"
         + "'fileChange','webSearch','functionCallOutput','collabAgentToolCall','subAgentActivity')"
@@ -92,7 +98,8 @@ function projectHistory(
         codexEvent(timeline, item, timestamp(row.created_at));
         const turnId = str(row.turn);
         const itemId = str(item.id);
-        if (turnId && itemId && ["userMessage", "agentMessage", "imageGeneration"].includes(str(item.type))) {
+        const needsTurn = item.type === "userMessage" || (threadId && (item.type === "agentMessage" || item.type === "imageGeneration"));
+        if (turnId && itemId && needsTurn) {
           links.set(itemId, { turnId });
         }
       }
@@ -104,7 +111,21 @@ function projectHistory(
         messageLinks: links.size ? Object.fromEntries(links) : undefined,
       }, messages);
       rememberCodexOrigin(session, meta);
-      if (!threadId) detailSources.set(session, { path, modifiedAt, threadId: id });
+      if (!threadId) {
+        const files = new Set(rollouts?.get(id));
+        const recorded = str(meta.rollout_path);
+        if (recorded && codexRolloutFile.test(basename(recorded)) && (!rollout || rollout.threadId === id)
+          && messages.some((m) => m.role === "user" && m.attachments.some((a) => a.imageId && !a.inline))) {
+          // A standalone SQLite import may not include sessions/ as a scan root.
+          const base = recorded.replace(/\.zstd?$/, "");
+          for (const candidate of [base, base + ".zst", base + ".zstd"]) {
+            if (!files.has(candidate) && existsSync(candidate)) files.add(candidate);
+          }
+        }
+        const paths = [...files];
+        linkCodexImages(session, paths);
+        detailSources.set(session, { path, modifiedAt, threadId: id, rollouts: paths });
+      }
       result.push(session);
     }
     return result;

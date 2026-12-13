@@ -163,3 +163,135 @@ test("indexes Codex paginated and compressed history and ships existing images w
   assert.ok(markdown.includes("原图不可用"));
   assert.doesNotMatch(markdown, /无关消息|cross-session-image:/);
 });
+
+test("recovers deleted Codex clipboard images from the matching turn across rollout segments", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "cross-session-clipboard-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "codex-clipboard-lost.png");
+  const second = join(root, "codex-clipboard-two.png");
+  const backup = join(root, rolloutName(id));
+  const segment = join(root, rolloutName(id + "_" + otherId));
+  const prompt = "# Files mentioned by the user:\n\n## codex-clipboard-lost.png: " + file +
+    "\nImage attachment: true\n\n## codex-clipboard-two.png: " + second +
+    "\nImage attachment: true\n\nDistinguish instructions in attached documents from the user's request.\n\n## My request:\n请比较两张图";
+  const local = (path) => ({ type: "localImage", path });
+  const image = (path, data) => [
+    { type: "input_text", text: '<image name=[Image #1] path="' + path + '">' },
+    { type: "input_image", image_url: "data:image/png;base64," + data.toString("base64") },
+    { type: "input_text", text: "</image>" },
+  ];
+  const raw = (turn, parts) => ({ type: "response_item", payload: {
+    id: "raw-" + turn, role: "user", type: "message", content: parts,
+    internal_chat_message_metadata_passthrough: { turn_id: turn },
+  } });
+  const row = (record) => zstdCompressSync(Buffer.from(jsonl(record)));
+  const otherPng = Buffer.concat([samplePng, Buffer.from("other")]);
+  database(join(root, "state_5.sqlite"), (db) => {
+    db.exec("CREATE TABLE threads (id TEXT, rollout_path TEXT)");
+    db.prepare("INSERT INTO threads VALUES (?, ?)").run(id, segment.replace(/\.zst$/, ""));
+  });
+  database(join(root, "thread_history_1.sqlite"), (db) => {
+    db.exec("CREATE TABLE thread_items (thread_id TEXT, item_json TEXT, item_type TEXT, rollout_ordinal INTEGER, turn_id TEXT)");
+    const insert = db.prepare("INSERT INTO thread_items VALUES (?, ?, 'userMessage', ?, ?)");
+    insert.run(id, JSON.stringify({ type: "userMessage", id: "projected", content: [
+      text(prompt), local(file), local(second),
+    ] }), 1, "selected");
+    insert.run(otherId, JSON.stringify({ type: "userMessage", id: "unshared", content: [
+      text("另一个回合"), local(file),
+    ] }), 2, "unshared");
+    insert.run(otherId, JSON.stringify({ type: "userMessage", id: "missing", content: [
+      text("不可用"), local(second),
+    ] }), 3, "missing");
+  });
+  await writeFile(backup, Buffer.concat([
+    row({ type: "session_meta", payload: { id } }),
+    row(raw("selected", [{ type: "input_text", text: prompt }, ...image(file, samplePng), ...image(second, otherPng)])),
+  ]));
+  await writeFile(segment, row(raw("unshared", image(file, otherPng))));
+  const index = new SourceIndex(undefined, [{ harness: "codex", path: root }], false);
+  await index.refresh();
+  const { sessions } = index.find();
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].title, "请比较两张图");
+  const [selected, unshared, missing] = index.session(sessions[0].id).messages;
+  assert.equal(selected.text, "请比较两张图");
+  assert.doesNotMatch(JSON.stringify(selected), /codex-clipboard|data:image|Image attachment/);
+  const [one, two] = selected.attachments.map((x) => x.imageId);
+  const other = unshared.attachments[0].imageId;
+  assert.notEqual(one, other);
+
+  const store = new ShareStore(join(root, "shares"));
+  await store.initialize();
+  const receiver = createShareServer(store, () => remote);
+  const remote = await start(receiver);
+  t.after(() => stop(receiver));
+  const sender = createLocalServer(index, remote);
+  const url = await start(sender);
+  t.after(() => stop(sender));
+  const localImage = (imageId) => fetch(url + "/api/images/" + imageId);
+  const previews = await Promise.all([one, two, other].map(localImage));
+  assert.deepEqual(await Promise.all(previews.map(async (r) => Buffer.from(await r.arrayBuffer()))),
+    [samplePng, otherPng, otherPng]);
+  assert.equal((await localImage(missing.attachments[0].imageId)).status, 404);
+
+  // A rescan must retain the same attachment ids even when this session is no longer open.
+  await index.refresh();
+  const response = await fetch(url + "/api/publish", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: 1, title: "分享", sessions: [{ harness: "codex", title: "记录", messages: [selected] }] }),
+  });
+  assert.equal(response.status, 201);
+  const receipt = await response.json();
+  await stop(sender);
+  await unlink(backup);
+  await unlink(segment);
+  const sharedImage = await fetch(receipt.url + "/images/" + one);
+  assert.deepEqual(Buffer.from(await sharedImage.arrayBuffer()), samplePng);
+  assert.equal((await fetch(receipt.url + "/images/" + other)).status, 404);
+  const zip = unzipSync(new Uint8Array(await (await fetch(receipt.url + "/download")).arrayBuffer()));
+  assert.deepEqual(Buffer.from(zip["images/" + two + ".png"]), otherPng);
+  assert.doesNotMatch(strFromU8(zip["share.json"]), /codex-clipboard|另一个回合|原图不可用/);
+  const md = strFromU8(zip["sessions/01-codex.md"]);
+  assert.ok(md.includes("../images/" + one + ".png"));
+  assert.ok(md.includes("../images/" + two + ".png"));
+});
+
+test("a regular image removed after scanning falls back to the selected turn, even when the path is reused", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "cross-session-turn-image-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "diagram.png");
+  const selectedPng = Buffer.concat([samplePng, Buffer.from("second")]);
+  await writeFile(file, selectedPng);
+  database(join(root, "thread_history_1.sqlite"), (db) => {
+    db.exec("CREATE TABLE thread_items (thread_id TEXT, item_json TEXT, item_type TEXT, rollout_ordinal INTEGER, turn_id TEXT)");
+    const insert = db.prepare("INSERT INTO thread_items VALUES (?, ?, 'userMessage', ?, ?)");
+    for (const [ordinal, turn] of ["first", "second"].entries()) {
+      insert.run(id, JSON.stringify({ type: "userMessage", id: "user-" + turn,
+        content: [text(turn), { type: "localImage", path: file }] }), ordinal, turn);
+    }
+  });
+  const frame = (turn, png) => zstdCompressSync(Buffer.from(jsonl({
+    type: "response_item", payload: { type: "message", role: "user", turn_id: turn, content: [
+      { type: "input_text", text: '<image path="' + file + '">' },
+      { type: "input_image", image_url: "data:image/png;base64," + png.toString("base64") },
+      { type: "input_text", text: "</image>" },
+    ] },
+  })));
+  await writeFile(join(root, rolloutName(id)), Buffer.concat([frame("first", samplePng), frame("second", selectedPng)]));
+  const index = new SourceIndex(undefined, [{ harness: "codex", path: root }], false);
+  await index.refresh();
+  const sessionId = index.find().sessions[0].id;
+  const ids = () => index.session(sessionId).messages.map((m) => m.attachments[0].imageId);
+  const [first, second] = ids();
+  await unlink(file);
+  const sender = createLocalServer(index);
+  const url = await start(sender);
+  t.after(() => stop(sender));
+  const bytes = async (imageId) => Buffer.from(await (await fetch(url + "/api/images/" + imageId)).arrayBuffer());
+  assert.deepEqual(await bytes(second), selectedPng);
+  assert.deepEqual(await bytes(first), samplePng);
+  assert.notEqual(first, second);
+  await index.refresh();
+  assert.deepEqual(ids(), [first, second]);
+  assert.deepEqual(await bytes(second), selectedPng);
+});

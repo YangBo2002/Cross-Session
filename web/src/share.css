@@ -1,0 +1,69 @@
+.publish-dialog { width: min(900px, calc(100% - 24px)); }
+.publish-dialog .panel-body { display: flex; flex-direction: column; overflow: hidden; }
+.preview-scroll { overflow: auto; overscroll-behavior: contain; min-height: 0; scrollbar-width: thin; }
+.publish-bar { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; padding: 18px var(--inset); border-bottom: 1px solid var(--line); }
+.publish-bar label { font-weight: 550; }
+.publish-bar :is(input,textarea) { width: 100%; font-weight: 400; font-size: 14px; }
+.publish-bar textarea { resize: vertical; }
+.preview-body { padding: 20px var(--inset) 28px; }
+.publish-footer {
+  flex: none; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+  gap: 8px; border-top: 1px solid var(--line); padding: 13px var(--inset); font-size: 13px; color: var(--muted);
+}
+.publish-footer p { flex-basis: 100%; overflow-wrap: anywhere; }
+.publish-footer > span { display: flex; align-items: center; gap: 6px; }
+.publish-footer .danger { display: flex; gap: 6px; align-items: center; }
+.publish-footer .primary { margin-left: auto; min-height: 38px; }
+.receipt-dialog { width: min(470px, calc(100% - 24px)); }
+.receipt { display: grid; justify-items: center; gap: 15px; padding: 28px var(--inset); }
+.success-icon { display: grid; place-items: center; width: 46px; height: 46px; background: #e4f7ef; color: #1d8562; border-radius: 50%; }
+.success-icon .lucide { width: 24px; height: 24px; stroke-width: 2.5; }
+.receipt input { width: 100%; font-size: 13px; }
+.receipt-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.share-tabs { display: flex; align-items: stretch; overflow-x: auto; gap: 9px; padding: 3px 2px 10px; margin: -3px -2px 16px; scrollbar-width: thin; }
+.share-tabs h2 { margin: 0; flex: 0 0 min(239px, 82%); min-width: 0; font-weight: 400; font-size: 14px; }
+.share-tabs button {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; row-gap: 7px; align-items: center;
+  width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px;
+}
+.share-tabs button:hover { background: var(--soft); }
+.share-tabs button.active { border-color: #b1aaff; background: #f4f3ff; color: var(--accent-hover); }
+.share-tabs button > span:nth-child(2) {
+  grid-column: 1/-1; grid-row: 2; font-size: 13px; font-weight: 540; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.share-tabs small { color: var(--muted); }
+.reader .topbar {
+  display: flex; align-items: center; justify-content: space-between; min-height: 64px;
+  border-bottom: 1px solid var(--line); padding: 10px var(--gutter); background: white;
+}
+.reader .topbar .button { color: var(--accent); }
+.reader-state { display: flex; align-items: center; justify-content: center; padding: 20vh 16px; gap: 12px; color: var(--muted); }
+.reader-main { max-width: calc(var(--reader) + 2 * var(--gutter)); margin: 0 auto; padding: 42px var(--gutter) 72px; }
+.reader-heading { overflow-wrap: anywhere; margin-bottom: 25px; }
+.reader-heading h1 { font-size: clamp(22px, 3vw, 30px); font-weight: 660; line-height: 1.45; letter-spacing: -.03em; text-wrap: pretty; }
+.reader-heading p { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); margin-top: 9px; }
+.reader-note {
+  background: var(--soft); border-left: 3px solid #afa8f7; color: var(--secondary); padding: 12px 17px;
+  white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 24px; line-height: 1.7; border-radius: 0 8px 8px 0;
+}
+@media (max-width: 600px) {
+  .reader { --gutter: 16px; }
+  .reader .topbar { min-height: 56px; }
+  .reader .brand { font-size: 16px; gap: 6px; }
+  .reader .brand img { width: 25px; height: 25px; }
+  .reader .button { padding: 6px 10px; }
+  .reader-main { padding-block: 24px 36px; }
+  .reader-heading, .reader-note { margin-bottom: 16px; }
+  .share-tabs { margin-bottom: 10px; }
+  .publish-bar { gap: 8px; padding-block: 12px; }
+  .publish-footer { padding-block: 9px; font-size: 12px; }
+  .publish-footer .button { font-size: 12px; padding-inline: 8px; }
+}
+.reader .topbar .language-switch { margin-left: auto; margin-right: 10px; color: var(--secondary); }
+@media (max-width: 430px) {
+  .reader .topbar { padding-inline: 10px; }
+  .reader .topbar .button { font-size: 12px; padding-inline: 6px; gap: 4px; }
+  .reader .topbar .language-switch { min-width: 32px; margin-right: 4px; }
+  .reader .topbar .language-switch svg { display: none; }
+  .reader .brand { font-size: 14px; gap: 4px; }
+}

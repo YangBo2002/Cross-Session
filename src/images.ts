@@ -8,7 +8,8 @@ import { gfm } from "micromark-extension-gfm";
 import type { Attachment, ImageAsset, Message } from "./model.js";
 
 const candidates = new WeakMap<Attachment, string>();
-const sources = new WeakMap<Attachment, string>();
+export type ImageSource = string | { path: string; recover: () => Promise<string | undefined> };
+const sources = new WeakMap<Attachment, ImageSource>();
 const dataUrl = /^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,([a-zA-Z0-9+/=\r\n]+)$/i;
 const imageExtensions = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif"]);
 const maxImageBytes = 24 * 1024 * 1024;
@@ -23,8 +24,13 @@ export function noteImage(attachment: Attachment, reference: string): Attachment
   return attachment;
 }
 
-export function imageSource(attachment: Attachment): string | undefined {
+export function imageSource(attachment: Attachment): ImageSource | undefined {
   return sources.get(attachment);
+}
+
+export function withImageBackup(attachment: Attachment, path: string, recover: () => Promise<string | undefined>, identity?: string): void {
+  if (identity) attachment.imageId = createHash("sha256").update(identity).digest("hex").slice(0, 32);
+  sources.set(attachment, { path, recover });
 }
 
 export function localImagePath(reference: string, project: string): string | undefined {
@@ -120,7 +126,13 @@ function decodeDataUrl(source: string): Buffer | undefined {
   return undefined;
 }
 
-export async function readImage(source: string): Promise<{ mime: ImageAsset["mime"]; bytes: Buffer } | undefined> {
+export async function readImage(source: ImageSource): Promise<{ mime: ImageAsset["mime"]; bytes: Buffer } | undefined> {
+  if (typeof source !== "string") {
+    const local = await readImage(source.path);
+    if (local) return local;
+    const backup = await source.recover();
+    return backup?.startsWith("data:image/") ? readImage(backup) : undefined;
+  }
   let bytes: Buffer | undefined;
   if (source.startsWith("data:")) {
     bytes = decodeDataUrl(source);

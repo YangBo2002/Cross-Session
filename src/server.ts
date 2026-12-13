@@ -10,6 +10,8 @@ import { download, shareId, ShareStore } from "./share.js";
 import { locationKey } from "./search.js";
 import type { SourceIndex } from "./sources/index.js";
 import { object } from "./sources/common.js";
+import { isLanguage, packageLanguage, translateError } from "./language.js";
+import type { Language } from "./language.js";
 
 const webDir = fileURLToPath(new URL("../web/", import.meta.url));
 const maxBody = 32 * 1024 * 1024;
@@ -85,7 +87,7 @@ async function attachImages(share: Share, index: SourceIndex): Promise<string> {
   return serialized;
 }
 
-async function asset(response: ServerResponse, path: string, basePath = ""): Promise<boolean> {
+async function asset(response: ServerResponse, path: string, language: Language, basePath = ""): Promise<boolean> {
   const name = /^\/assets\/[a-zA-Z0-9_.-]+$/.test(path) ? path.slice(1) : path === "/" ? "index.html" : "";
   if (!name || !mime[extname(name)]) return false;
   let bytes: Buffer;
@@ -101,27 +103,31 @@ async function asset(response: ServerResponse, path: string, basePath = ""): Pro
   });
   response.end(name !== "index.html" ? bytes : bytes.toString("utf8")
     .replaceAll('="./assets/', '="' + basePath + '/assets/')
-    .replace('data-base-path=""', `data-base-path="${basePath}"`));
+    .replace('<html lang="zh-CN">', language === "en" ? '<html lang="en">' : '<html lang="zh-CN">')
+    .replace('data-base-path=""', `data-base-path="${basePath}" data-language="${language}"`));
   return true;
 }
 
-type Route = (request: IncomingMessage, response: ServerResponse, url: URL) => Promise<boolean>;
+type Route = (request: IncomingMessage, response: ServerResponse, url: URL, language: Language) => Promise<boolean>;
 
-function appServer(route: Route): Server {
+function appServer(defaultLanguage: Language, route: Route): Server {
   return createServer((request, response) => {
     void (async () => {
+      let language = defaultLanguage;
       try {
         const url = new URL(request.url ?? "/", "http://cross-session.invalid");
-        if (!await route(request, response, url)) json(response, 404, { error: "页面不存在" });
+        const lang = url.searchParams.get("lang");
+        if (isLanguage(lang)) language = lang;
+        if (!await route(request, response, url, language)) throw new HttpError(404, "页面不存在");
       } catch (error) {
         if (response.headersSent) {
           response.destroy();
           return;
         }
-        if (error instanceof HttpError) json(response, error.status, { error: error.message });
+        if (error instanceof HttpError) json(response, error.status, { error: translateError(error.message, language) });
         else {
           console.error("Cross-Session server error:", error instanceof Error ? error.message : String(error));
-          json(response, 500, { error: "请求暂时无法完成" });
+          json(response, 500, { error: translateError("请求暂时无法完成", language) });
         }
       }
     })();
@@ -142,12 +148,17 @@ export function validateBaseUrl(value: string): string {
   }
 }
 
-export function createLocalServer(index: SourceIndex, shareUrl?: string): Server {
-  return appServer(async (request, response, url) => {
+export function createLocalServer(index: SourceIndex, shareUrl?: string, defaultLanguage: Language = packageLanguage): Server {
+  return appServer(defaultLanguage, async (request, response, url, language) => {
     const route = url.pathname;
+    function sendIndex(filters?: URLSearchParams) {
+      const result = index.find(filters);
+      const issues = result.issues.map((issue) => ({ ...issue, detail: translateError(issue.detail, language) }));
+      json(response, 200, { ...result, issues, canPublish: Boolean(shareUrl) });
+    }
     if (request.method === "GET" && route === "/api/sessions") {
       await index.refreshIfNeeded();
-      json(response, 200, { ...index.find(url.searchParams), canPublish: Boolean(shareUrl) });
+      sendIndex(url.searchParams);
       return true;
     }
     const image = /^\/api\/images\/([a-f0-9]{32})$/.exec(route);
@@ -167,7 +178,7 @@ export function createLocalServer(index: SourceIndex, shareUrl?: string): Server
     if (request.method === "POST" && route === "/api/rescan") {
       await readBody(request);
       await index.refresh();
-      json(response, 200, { ...index.find(), canPublish: Boolean(shareUrl) });
+      sendIndex();
       return true;
     }
     if (request.method === "POST" && route === "/api/sources") {
@@ -183,7 +194,7 @@ export function createLocalServer(index: SourceIndex, shareUrl?: string): Server
         if (code === "EPERM" || code === "EACCES") throw new HttpError(400, "路径不可读取");
         throw error;
       }
-      json(response, 200, { ...index.find(), canPublish: Boolean(shareUrl) });
+      sendIndex();
       return true;
     }
     if (request.method === "POST" && route === "/api/publish") {
@@ -212,7 +223,8 @@ export function createLocalServer(index: SourceIndex, shareUrl?: string): Server
       json(response, 201, { id: receipt.id, url: receipt.url });
       return true;
     }
-    return request.method === "GET" && asset(response, route);
+    // The browser needs the server default to propagate a tab's language override to API calls.
+    return request.method === "GET" && asset(response, route, defaultLanguage);
   });
 }
 
@@ -231,8 +243,8 @@ function collectToolDetails(messages: Message[], tools: Record<string, ToolRecor
   }
 }
 
-export function createShareServer(store: ShareStore, publicUrl: () => string): Server {
-  return appServer(async (request, response, url) => {
+export function createShareServer(store: ShareStore, publicUrl: () => string, defaultLanguage: Language = packageLanguage): Server {
+  return appServer(defaultLanguage, async (request, response, url, language) => {
     const publicBase = new URL(publicUrl());
     const mount = basePath(publicBase);
     if (mount && url.pathname === mount && request.method === "GET") {
@@ -281,7 +293,7 @@ export function createShareServer(store: ShareStore, publicUrl: () => string): S
     if (view?.[2]) {
       const record = await store.get(view[1]);
       if (!record) throw new HttpError(404, "分享链接不存在");
-      const archive = download(record.share);
+      const archive = download(record.share, language);
       response.writeHead(200, {
         "Content-Type": "application/zip",
         "Content-Length": archive.byteLength,
@@ -290,12 +302,12 @@ export function createShareServer(store: ShareStore, publicUrl: () => string): S
       response.end(archive);
       return true;
     }
-    if (view) return asset(response, "/", mount);
+    if (view) return asset(response, "/", defaultLanguage, mount);
     if (route === "/") {
       response.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
-      response.end("Cross-Session 分享服务");
+      response.end(language === "en" ? "Cross-Session share service" : "Cross-Session 分享服务");
       return true;
     }
-    return asset(response, route);
+    return asset(response, route, defaultLanguage);
   });
 }

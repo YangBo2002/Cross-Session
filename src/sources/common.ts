@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { decompress } from "fzstd";
+import { Decompress } from "fzstd";
 import { Readable } from "node:stream";
 import { noteImage, prepareImages } from "../images.js";
 import { createInterface } from "node:readline";
@@ -88,15 +87,26 @@ export function toolValue(value: unknown): string | undefined {
   return JSON.stringify(value, null, 2);
 }
 
-export async function* jsonLines(path: string): AsyncGenerator<Entry> {
-  const stream = /\.zst(?:d)?$/.test(path)
-    ? Readable.from([Buffer.from(decompress(await readFile(path))).toString("utf8")])
-    : createReadStream(path, { encoding: "utf8" });
+// Codex can concatenate separately compressed frames, including one frame per record.
+async function* zstdChunks(path: string) {
+  const blocks: Buffer[] = [];
+  const decoder = new Decompress((bytes) => { if (bytes.length) blocks.push(Buffer.from(bytes)); });
+  for await (const chunk of createReadStream(path)) {
+    decoder.push(chunk);
+    yield* blocks;
+    blocks.length = 0;
+  }
+  decoder.push(new Uint8Array(), true);
+  yield* blocks;
+}
+
+export async function* jsonLines(path: string, include?: (line: string) => boolean): AsyncGenerator<Entry> {
+  const stream = /\.zst(?:d)?$/.test(path) ? Readable.from(zstdChunks(path)) : createReadStream(path);
   const reader = createInterface({ input: stream, crlfDelay: Infinity });
   let malformed = false;
   try {
     for await (const line of reader) {
-      if (!line.trim()) continue;
+      if ((include && !include(line)) || !line.trim()) continue;
       if (malformed) throw new Error("会话日志中间有损坏的 JSON 记录");
       const row = readJson(line);
       if (row === undefined) {

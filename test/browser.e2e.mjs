@@ -19,6 +19,14 @@ async function start(server) {
 
 const stop = (server) => server.listening ? new Promise((resolve) => server.close(resolve)) : Promise.resolve();
 
+async function launchBrowser(t) {
+  const chrome = process.env.CHROME_PATH || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "");
+  const executablePath = chrome && await access(chrome).then(() => chrome).catch(() => undefined) || undefined;
+  const browser = await chromium.launch({ executablePath, headless: true });
+  t.after(() => browser.close());
+  return browser;
+}
+
 async function checkMessageSides(transcript) {
   const bounds = await transcript.boundingBox();
   const user = await transcript.locator(".message.user").first().boundingBox();
@@ -83,10 +91,7 @@ test("browser can publish to a mounted path and view and download in a separate 
   const local = createLocalServer(index, shareUrl);
   const browserUrl = await start(local);
   t.after(() => stop(local));
-  const chrome = process.env.CHROME_PATH || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "");
-  const executablePath = chrome && await access(chrome).then(() => chrome).catch(() => undefined) || undefined;
-  const browser = await chromium.launch({ executablePath, headless: true });
-  t.after(() => browser.close());
+  const browser = await launchBrowser(t);
   const sender = await browser.newContext({ viewport: { width: 1340, height: 900 } });
   const page = await sender.newPage();
   const pageErrors = [];
@@ -248,7 +253,15 @@ test("browser can publish to a mounted path and view and download in a separate 
   assert.equal(await conclusion.getByRole("checkbox", { name: "选中" }).isChecked(), true);
   const allChild = page.locator(".subagent-details").first();
   await allChild.locator(":scope > summary").click();
-  assert.equal(await allChild.getByRole("checkbox", { name: "选中" }).isChecked(), true);
+  const selectAll = page.getByRole("button", { name: "全选本会话", exact: true });
+  const deselectAll = page.getByRole("button", { name: "取消全选", exact: true });
+  const childCheckbox = allChild.getByRole("checkbox", { name: "选中", exact: true });
+  assert.equal(await childCheckbox.isChecked(), true);
+  assert.equal(await deselectAll.getAttribute("aria-pressed"), "true");
+  await childCheckbox.uncheck();
+  assert.equal(await selectAll.getAttribute("aria-pressed"), "mixed");
+  await selectAll.click();
+  assert.equal(await childCheckbox.isChecked(), true);
   await allChild.locator(":scope > summary").click();
   await privateMessage.getByRole("checkbox", { name: "选中" }).uncheck();
   await page.getByRole("button", { name: "预览并分享" }).click();
@@ -393,6 +406,19 @@ test("browser can publish to a mounted path and view and download in a separate 
   await page.getByRole("button", { name: /ZCode 对话/ }).click();
   const zOption = page.locator(".message.user").filter({ hasText: "ZCode 复核支付超时。" }).getByRole("checkbox", { name: "选中" });
   await zOption.check();
+  await selectAll.click();
+  await folded.locator(":scope > summary").click();
+  const toolCheckbox = folded.getByRole("checkbox", { name: "选中", exact: true }).first();
+  assert.equal(await toolCheckbox.isChecked(), true);
+  await toolCheckbox.uncheck();
+  await folded.locator(":scope > summary").click();
+  assert.equal(await selectAll.getAttribute("aria-pressed"), "mixed");
+  await selectAll.click();
+  await deselectAll.click();
+  assert.equal(await selectAll.getAttribute("aria-pressed"), "false");
+  assert.equal(await zOption.isChecked(), false);
+  await selectionSummary.getByText("共选 2 个会话 · 5 条消息", { exact: true }).waitFor();
+  await zOption.check();
   await page.getByRole("button", { name: "管理已选会话" }).click();
   await overview.getByText("3 个会话 · 6 条已选消息", { exact: true }).waitFor();
   await overview.locator("li").filter({ hasText: "ZCode 对话" }).getByRole("button", { name: "移除会话" }).click();
@@ -491,4 +517,150 @@ test("browser can publish to a mounted path and view and download in a separate 
   assert.match(strFromU8(entries["sessions/01-codex.md"]), /\| 支付超时 \| 通过 \| !\[故障构图\]\(\.\.\/images\/[a-f0-9]{32}\.png\)/);
   assert.doesNotMatch(JSON.stringify(share), /QA-NEON-41|429 reproduced|"gapBefore"/);
   assert.deepEqual(pageErrors, []);
+});
+
+test("sidebar, mobile navigation and preview preserve the selection and draft", { timeout: 25_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "cross-session-layout-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { roots } = await makeFixtures(root);
+  const query = "# Files mentioned by the user:\n\nreport.png\n\n## My request:\n请核对报表";
+  const title = "报表" + "long-session-title".repeat(7);
+  const entries = [
+    { type: "session_meta", payload: { id: "report", title, cwd: "/projects/" + "project".repeat(40) } },
+    { type: "response_item", payload: { type: "message", id: "question", role: "user", content: [{ type: "input_text", text: query }] } },
+    { type: "response_item", payload: { type: "message", id: "answer", role: "assistant", content: [{ type: "output_text", text: "已核对。" }] } },
+  ];
+  await writeFile(join(root, "codex", "rollout-report.jsonl"), entries.map((row) => JSON.stringify(row)).join("\n") + "\n");
+  const server = createLocalServer(new SourceIndex(undefined, roots, false));
+  const url = await start(server);
+  t.after(() => stop(server));
+  const browser = await launchBrowser(t);
+  const page = await browser.newPage({ viewport: { width: 1200, height: 760 } });
+  page.setDefaultTimeout(4000);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const search = page.getByRole("searchbox", { name: "搜索会话" });
+  await page.goto(url);
+  await button("收起侧栏").click();
+  assert.equal(await search.isVisible(), false);
+  await button("展开侧栏").click();
+  await button("收起侧栏").click();
+  await page.keyboard.press("Control+k");
+  await search.waitFor();
+  assert.equal(await search.evaluate((input) => document.activeElement === input), true);
+  await page.getByRole("combobox", { name: "筛选来源" }).selectOption("hermes");
+  await search.fill("请核对报表");
+  await page.getByText("没有匹配的会话").waitFor();
+  await button("清除筛选").click();
+  assert.equal(await search.inputValue(), "");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: /报表long-session/ }).click();
+  await page.getByText("已核对。", { exact: true }).waitFor();
+  await button("快速选择").click();
+  const quick = page.getByRole("dialog", { name: "快速选择" });
+  await quick.getByText("请核对报表", { exact: true }).click();
+  assert.equal(await quick.getByRole("checkbox").isChecked(), true);
+  await button("关闭").click();
+  await page.getByText("共选 1 个会话 · 2 条消息").waitFor();
+  for (const width of [320, 390, 768, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 730 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+      [".conversation", ".scroll-content", ".selection-bar"].every((selector) => {
+        const element = document.querySelector(selector);
+        return element.scrollWidth <= element.clientWidth + 1;
+      })), true, "horizontal overflow at " + width);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("返回会话列表").click();
+  await page.getByRole("button", { name: /报表long-session.*已选 2/ }).waitFor();
+  await page.getByRole("button", { name: /Claude 验证记录/ }).click();
+  await page.getByText("我会运行重试测试。").waitFor();
+  await button("预览并分享").click();
+  const dialog = page.getByRole("dialog", { name: "预览分享" });
+  const input = dialog.getByRole("textbox", { name: "分享标题" });
+  assert.equal(await input.inputValue(), "请核对报表");
+  await dialog.getByText("report.png").waitFor();
+  await input.fill("报表核对记录");
+  await button("关闭").click();
+  await button("预览并分享").click();
+  assert.equal(await input.inputValue(), "报表核对记录");
+  assert.equal(await button("上传并复制链接").isDisabled(), true);
+  assert.equal(await dialog.getByText("我会运行重试测试。").count(), 0);
+});
+
+test("English workbench preserves Chinese messages and selections across language changes and a Chinese relay", { timeout: 25_000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "cross-session-language-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { roots } = await makeFixtures(root);
+  const store = new ShareStore(join(root, "shares"));
+  await store.initialize();
+  const relay = createShareServer(store, () => shareUrl, "zh");
+  const shareOrigin = await start(relay);
+  const shareUrl = shareOrigin + "/crosssession";
+  t.after(() => stop(relay));
+  const local = createLocalServer(new SourceIndex(undefined, roots, false), shareUrl, "en");
+  const url = await start(local);
+  t.after(() => stop(local));
+  const browser = await launchBrowser(t);
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(4000);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  async function checkWidths(view, selectors) {
+    for (const width of [320, 768, 1024]) {
+      await view.setViewportSize({ width, height: 740 });
+      const overflowing = await view.evaluate((selectors) => selectors.filter((selector) => {
+        const element = document.querySelector(selector);
+        return !element || element.scrollWidth > element.clientWidth + 1;
+      }), ["html", ...selectors]);
+      assert.deepEqual(overflowing, [], "horizontal overflow at " + width);
+    }
+  }
+
+  await page.goto(url);
+  await page.getByRole("heading", { name: "Local sessions" }).waitFor();
+  await page.getByRole("button", { name: /Claude 验证记录/ }).click();
+  await page.getByRole("heading", { name: "Claude 验证记录" }).waitFor();
+  await button("Select all").click();
+  await button("Deselect all").waitFor();
+  const selected = page.locator(".selection-management").getByRole("status");
+  await selected.getByText("1 session · 3 messages", { exact: true }).waitFor();
+  await button("切换为中文").click();
+  await page.getByRole("heading", { name: "本地会话" }).waitFor();
+  await button("取消全选").waitFor();
+  await selected.getByText("共选 1 个会话 · 3 条消息", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("checkbox", { name: "选中", exact: true, checked: true }).count(), 3);
+  await button("Switch to English").click();
+  await button("Quick select").waitFor();
+  assert.equal(await page.getByRole("checkbox", { name: "Select message", checked: true }).count(), 3);
+  await checkWidths(page, [".conversation", ".conversation-heading", ".scroll-content", ".selection-bar"]);
+
+  await button("Preview & share").click();
+  const preview = page.getByRole("dialog", { name: "Share preview" });
+  assert.equal(await preview.getByRole("textbox", { name: "Title" }).inputValue(), "验证支付超时。");
+  await preview.getByText("结论已经验证。", { exact: true }).waitFor();
+  await button("Upload & copy link").click();
+  const link = new URL(await page.getByRole("textbox", { name: "Share link" }).inputValue());
+  assert.equal(link.origin, shareOrigin);
+  assert.match(link.pathname, /^\/crosssession\/s\/[a-f0-9-]+$/);
+  assert.equal(link.searchParams.get("lang"), "en");
+
+  const reader = await browser.newPage({ acceptDownloads: true });
+  reader.setDefaultTimeout(4000);
+  await reader.goto(link.href);
+  await reader.getByRole("heading", { name: "验证支付超时。" }).waitFor();
+  await reader.getByText("结论已经验证。", { exact: true }).waitFor();
+  assert.equal(await reader.locator("html").getAttribute("lang"), "en");
+  await checkWidths(reader, [".topbar", ".reader-main", ".share-contents"]);
+  const download = reader.getByRole("link", { name: "Download ZIP" });
+  assert.equal(await download.getAttribute("href"), link.pathname + "/download?lang=en");
+  const pending = reader.waitForEvent("download");
+  await download.click();
+  const archive = unzipSync(new Uint8Array(await readFile(await (await pending).path())));
+  const markdown = strFromU8(archive["sessions/01-claude-code.md"]);
+  assert.match(markdown, /^## User$/m);
+  assert.match(markdown, /^## Assistant$/m);
+  assert.match(markdown, /结论已经验证。/);
+  await reader.getByRole("button", { name: "切换为中文" }).click();
+  assert.equal(await reader.locator("html").getAttribute("lang"), "zh-CN");
+  assert.equal(await reader.getByRole("link", { name: "下载 ZIP" }).getAttribute("href"), link.pathname + "/download?lang=zh");
+  await reader.getByText("结论已经验证。", { exact: true }).waitFor();
 });

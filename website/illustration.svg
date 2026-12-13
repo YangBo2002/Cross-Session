@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 640 510" fill="none">
+  <defs>
+    <linearGradient id="panel" x1="0" y1="0" x2=".6" y2="1">
+      <stop stop-color="#fff"/><stop offset=".65" stop-color="#fff"/><stop offset="1" stop-color="#f8f8ff"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#fff"/><stop offset=".07" stop-color="#eeeefe"/><stop offset=".84" stop-color="#f3f3ff"/><stop offset="1" stop-color="#dddffa"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="0" y1="0" x2=".4" y2="1">
+      <stop stop-color="#958aff"/><stop offset=".5" stop-color="#6656fa"/><stop offset="1" stop-color="#4933e3"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="1" x2="1" y2=".82">
+      <stop stop-color="#7967ff"/><stop offset=".3" stop-color="#392ec1"/><stop offset=".88" stop-color="#3820b4"/><stop offset="1" stop-color="#5f4af7"/>
+    </linearGradient>
+    <filter id="lift" x="-.4" y="-.6" width="2" height="2.8" color-interpolation-filters="sRGB">
+      <feDropShadow dx="-4" dy="14" stdDeviation="15" flood-color="#5650ab" flood-opacity=".14"/>
+      <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#6250bd" flood-opacity=".08"/>
+    </filter>
+    <filter id="bloom" x="-.6" y="-.6" width="2.4" height="2.7" color-interpolation-filters="sRGB">
+      <feDropShadow dx="-3" dy="18" stdDeviation="17" flood-color="#4125db" flood-opacity=".32"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#5634dd" flood-opacity=".3"/>
+    </filter>
+    <g id="sheet">
+      <rect x="1" y="5" width="348" height="93" rx="19" fill="url(#rim)" stroke="#cbcaec"/>
+      <rect width="348" height="93" rx="19" fill="url(#panel)" stroke="#d6d7f3"/>
+      <rect fill="none" x="2" y="2" width="344" height="89" rx="17" stroke="white" stroke-width="2"/>
+      <rect x="82" y="50" width="173" height="7" rx="3.5" fill="#e4e6f1"/>
+      <rect x="294" y="31" width="30" height="30" rx="9" fill="url(#badge)"/>
+      <path d="m301.5 46.5 5 5 10-11" stroke="white" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <path id="sparkle" d="M0-16C2-4 4-2 16 0 4 2 2 4 0 16-2 4-4 2-16 0-4-2-2-4 0-16Z"/>
+    <g id="point"><circle r="7" fill="#fff" stroke="#c1bdff"/><circle r="4" fill="#796aff"/></g>
+  </defs>
+  <g fill="#9084fb">
+    <use xlink:href="#sparkle" transform="translate(64 106) scale(.85)"/>
+    <use xlink:href="#sparkle" transform="translate(91 87) scale(.4)"/>
+    <use xlink:href="#sparkle" transform="translate(473 432) scale(.65)"/>
+    <use xlink:href="#sparkle" transform="translate(598 202) scale(.8)"/>
+  </g>
+  <g transform="matrix(.99 -.20 .22 .97 74 127)">
+    <g stroke="#937ff9" stroke-dasharray="4 7" stroke-width="2.5" stroke-linecap="round">
+      <path d="M347 48h51q24 0 24 24v91"/>
+      <path d="M292 169h116"/>
+      <path d="M338 290h62q24 0 24-24v-80"/>
+    </g>
+    <g fill="#19192e" font-family="Inter, -apple-system, BlinkMacSystemFont, Arial, sans-serif" font-size="21" font-weight="650" letter-spacing="-.6">
+      <g filter="url(#lift)">
+        <use xlink:href="#sheet"/>
+        <rect x="18" y="21" width="50" height="50" rx="15" fill="#e6f0ff"/>
+        <g stroke="#3973cf" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="28" y="32" width="30" height="28" rx="6" fill="none"/>
+          <path d="m35 40 6 6-6 6m10 0h6" fill="none"/>
+        </g>
+        <text x="82" y="37">Codex</text>
+        <rect x="82" y="65" width="100" height="7" rx="3.5" fill="#e4e6f1"/>
+      </g>
+      <g filter="url(#lift)" transform="translate(-54 121)">
+        <use xlink:href="#sheet"/>
+        <rect x="18" y="21" width="50" height="50" rx="15" fill="#fff0e7"/>
+        <path d="M43 29v34m-17-17h34m-32-8 30 16M35 31l16 30m-23-6 30-18m-24 24 18-30" stroke="#df784b" stroke-width="4.2" stroke-linecap="round"/>
+        <text x="82" y="37">Claude Code</text>
+        <rect x="82" y="65" width="135" height="7" rx="3.5" fill="#e4e6f1"/>
+      </g>
+      <g filter="url(#lift)" transform="translate(-5 242)">
+        <use xlink:href="#sheet"/>
+        <rect x="18" y="21" width="50" height="50" rx="15" fill="#f1e9fe"/>
+        <path d="M34 55V41l9-9a10 10 0 0 1 14 14l-9 9H34Zm-5 5 22-22m-8 8h12" stroke="#9162cb" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+        <text x="82" y="37">Hermes</text>
+        <rect x="82" y="65" width="74" height="7" rx="3.5" fill="#e4e6f1"/>
+      </g>
+    </g>
+    <use xlink:href="#point" x="350" y="48"/><use xlink:href="#point" x="297" y="169"/><use xlink:href="#point" x="345" y="290"/>
+  </g>
+  <g transform="translate(439 162) rotate(9 67 67)" filter="url(#bloom)">
+    <rect x="2" y="9" width="135" height="135" rx="38" fill="url(#edge)"/>
+    <rect width="135" height="135" rx="38" fill="url(#badge)" stroke="#7563fe" stroke-width="1.5"/>
+    <rect x="2" y="2" width="131" height="131" rx="36" stroke="#fff" stroke-opacity=".38" stroke-width="2"/>
+    <g transform="translate(67.5 67.5) rotate(-45)" stroke="white" stroke-width="10" stroke-linecap="round">
+      <path d="M-8-20h-17a20 20 0 0 0 0 40h17m16 0h17a20 20 0 0 0 0-40H8"/>
+      <path d="M-17 0h34"/>
+    </g>
+  </g>
+</svg>

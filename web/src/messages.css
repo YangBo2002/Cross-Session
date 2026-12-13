@@ -1,0 +1,136 @@
+.transcript {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 23px; max-width: var(--reader);
+  margin-inline: auto; min-width: 0;
+}
+.day-label {
+  display: flex; align-items: center; justify-content: center; gap: 15px;
+  color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.day-label::before, .day-label::after { content: ""; width: 56px; height: 1px; background: var(--line); }
+.message {
+  min-width: 0; justify-self: start; width: fit-content; max-width: 91%; overflow-wrap: anywhere;
+  --avatar: 28px; --space: 9px;
+}
+.message.user { justify-self: end; max-width: 80%; }
+.message-header { display: flex; align-items: center; gap: var(--space); font-size: 13px; min-height: var(--avatar); }
+.user > .message-header { flex-direction: row-reverse; }
+.avatar {
+  width: var(--avatar); height: var(--avatar); border-radius: 50%; display: inline-grid; place-items: center;
+  flex: none; background: var(--tint); color: var(--accent);
+}
+.avatar .lucide { width: 16px; height: 16px; stroke-width: 2; }
+.user > .message-header .avatar { background: #eaeef5; color: #5d657b; }
+.role-label { font-weight: 620; }
+.message-header time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.select-message {
+  display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px;
+  margin: -3px -6px; border-radius: 8px; cursor: pointer; user-select: none;
+}
+.select-message:hover input { border-color: var(--accent); box-shadow: 0 0 0 3px var(--tint); }
+.message-body {
+  --pad: 15px; margin: 1px 0 0 calc(var(--avatar) + var(--space) - var(--pad));
+  border-radius: 12px; padding: 8px var(--pad) 9px; font-size: 15px; line-height: 1.78; min-width: 0;
+}
+.user > .message-body {
+  margin: 5px calc(var(--avatar) + var(--space)) 0 0; padding-block: 11px;
+  background: #f1f0ff; border-top-right-radius: 4px;
+}
+.message.selected > .message-body { background: #f8f8ff; box-shadow: inset 0 0 0 1.5px #9d95ff; }
+.message.selected.user > .message-body { background: #eeecff; }
+.message.located-message > .message-body { outline: 2px solid #eab857; outline-offset: 2px; }
+.activity > .message-body { color: var(--muted); font-size: 13px; }
+.message-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 15px; margin-top: 7px; }
+.message-actions:empty { display: none; }
+.message-actions .lucide { width: 14px; height: 14px; }
+.include-tools { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; font-size: 12px; color: var(--secondary); cursor: pointer; }
+.include-tools input[type="checkbox"] { width: 14px; height: 14px; border-radius: 4px; }
+.attachments { display: flex; flex-wrap: wrap; gap: 7px; list-style: none; margin: 8px 0; padding: 0; }
+.attachments li { font-size: 12px; background: #ecedf4; padding: 5px 9px; border-radius: 6px; }
+.attachments li span { color: var(--muted); }
+.markdown, .markdown > * { min-width: 0; }
+.markdown p { white-space: pre-wrap; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown > :not(:first-child) { margin-top: .8rem; }
+.markdown h1, .markdown h2 { font-size: 1.16rem; }
+.markdown h3, .markdown h4, .markdown h5, .markdown h6 { font-size: 1rem; }
+.markdown :is(ul, ol) { padding-inline-start: 1.55em; }
+.markdown li + li { margin-top: .25em; }
+.markdown hr { border: 0; border-top: 1px solid var(--line); }
+.markdown a { text-underline-offset: 3px; }
+.markdown .task-list-item { list-style: none; }
+.markdown .task-list-item input { vertical-align: -.16em; }
+.markdown .footnotes { border-top: 1px solid var(--line); padding-top: .5rem; color: var(--muted); font-size: .9em; }
+.markdown-table { overflow: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 7px; }
+.markdown-table:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.markdown-table table { border-collapse: collapse; width: max-content; min-width: 100%; }
+.markdown-table :is(th, td) { padding: .45em .8em; border-bottom: 1px solid var(--line); max-width: 22em; }
+.markdown-table th:not([align]) { text-align: start; }
+.markdown-table th { background: #f2f3f6; }
+.markdown-table tbody tr:nth-child(even) { background: var(--soft); }
+.markdown-table tbody tr:last-child td { border-bottom: 0; }
+.markdown-table :is(th, td):not(:last-child) { border-inline-end: 1px solid var(--line); }
+.markdown pre, .tool-record pre {
+  color: #192943; padding: 11px 13px; margin-block: 7px; background: #f2f3f6;
+  border: 1px solid var(--line); border-radius: 7px; max-width: 100%; overflow: auto; font-size: 12px;
+}
+.markdown .hljs :is(.hljs-keyword, .hljs-selector-tag, .hljs-meta) { color: #93285c; }
+.markdown .hljs :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: #156134; }
+.markdown .hljs :is(.hljs-number, .hljs-literal, .hljs-built_in, .hljs-attr) { color: #2453a2; }
+.markdown .hljs :is(.hljs-title, .hljs-type, .hljs-variable) { color: #6540a6; }
+.markdown .hljs :is(.hljs-comment, .hljs-quote) { color: #586477; font-style: italic; }
+.markdown .hljs .hljs-deletion { color: #a32232; }
+.markdown img { max-width: 100%; }
+.markdown blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin-inline: 0; color: var(--muted); }
+.message-image {
+  display: block; width: auto; height: auto; max-width: 100%; max-height: 65vh;
+  object-fit: contain; border-radius: 7px; margin-block: 6px;
+}
+.image-attachments { display: grid; gap: 5px; margin-top: 8px; }
+.image-missing {
+  display: inline-block; color: var(--muted); background: var(--soft); border-radius: 5px;
+  padding: 4px 8px; font-size: 12px;
+}
+.markdown :is(h3,h4,h5,h6,ul,ol) { margin-bottom: .5em; }
+.markdown .markdown-table { font-size: .93em; }
+.markdown :not(pre) > code { padding: .1em .25em; border-radius: 4px; font-size: .9em; color: #5744b8; background: #efedfa; }
+.markdown .code-block { border: 1px solid var(--line); background: var(--soft); border-radius: 10px; overflow: hidden; }
+.code-heading {
+  display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 550;
+  padding: 2px 14px; color: var(--muted); border-bottom: 1px solid var(--line);
+}
+.code-heading > span { text-transform: uppercase; }
+.code-heading .context-button { color: var(--secondary); gap: 6px; }
+.code-heading .lucide { width: 14px; height: 14px; }
+.markdown pre { font-size: 13px; border: 0; background: transparent; margin: 0; line-height: 1.65; }
+.tool-details { margin-top: 10px; }
+:is(.tool-details, .tool-activity, .subagent-details) > summary, .quick-answers > summary {
+  display: flex; align-items: center; gap: 6px; width: fit-content; font-size: 12px; font-weight: 520;
+  color: #656978; line-height: 1.6; background: var(--soft); border-radius: 7px; padding: 5px 9px; list-style: none;
+}
+summary::-webkit-details-marker { display: none; }
+:is(.tool-details, .tool-activity, .subagent-details) > summary:hover { background: #eeeef5; }
+summary .lucide { width: 14px; height: 14px; }
+details[open] > summary .lucide-chevron-down { transform: rotate(180deg); }
+.tool-activity { justify-self: start; min-width: 0; max-width: 95%; }
+.tool-activity[open] { width: 95%; }
+.tool-activity > .message { margin-top: 12px; width: 100%; max-width: 100%; }
+.subagent-details + .subagent-details { margin-top: 8px; }
+.subagent-details[open], .activity:has(> .message-body > .subagent-details[open]) { width: 100%; }
+.subagent-details > .transcript { margin-top: 10px; padding-inline-start: 10px; border-left: 2px solid var(--line); gap: 10px; }
+.subagent-details .message { max-width: 100%; }
+.tool-record { padding-top: 12px; }
+.tool-heading { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; }
+.tool-heading span { color: var(--danger); font-size: 12px; }
+.tool-record pre { max-height: 320px; }
+@media (max-width: 760px) {
+  .transcript { gap: 18px; }
+  .message, .message.user { max-width: 96%; --avatar: 24px; --space: 7px; }
+  .message-body { margin: 3px 0 0; padding: 6px 0 8px; font-size: 14px; }
+  .selected > .message-body { padding: 9px; }
+  .user > .message-body { margin: 5px 0 0; padding-inline: 11px; }
+  .message:not(.user) > .message-body { border-top-left-radius: 6px; }
+  .subagent-details .message-body { padding-inline: 4px; }
+  .markdown pre { font-size: 12px; }
+  .markdown-table :is(th, td) { padding-inline: .6em; }
+}

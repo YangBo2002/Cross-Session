@@ -5,6 +5,8 @@ import { strToU8, zipSync } from "fflate";
 import { harnessNames, shareSchema } from "./model.js";
 import type { Message, Share } from "./model.js";
 import { decodeAsset, imageExtensionsByMime } from "./images.js";
+import { packageLanguage } from "./language.js";
+import type { Language } from "./language.js";
 
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const shareId = (value: string) => idPattern.test(value);
@@ -48,8 +50,14 @@ function fenced(value: string): string {
   return fence + "\n" + value + "\n" + fence;
 }
 
-function markdownMessage(message: Message, images: Map<string, string>): string {
-  const lines = ["## " + (message.role === "user" ? "用户" : "助手")];
+const markdownLabels = {
+  zh: { user: "用户", assistant: "助手", attachment: "附件", unavailable: "（原图不可用）", failed: "（失败）", input: "输入", output: "结果" },
+  en: { user: "User", assistant: "Assistant", attachment: "Attachment", unavailable: " (image unavailable)", failed: " (failed)", input: "Input", output: "Output" },
+};
+
+function markdownMessage(message: Message, images: Map<string, string>, language: Language): string {
+  const labels = markdownLabels[language];
+  const lines = ["## " + labels[message.role]];
   if (message.at !== undefined) {
     const date = new Date(message.at);
     if (Number.isFinite(date.getTime())) lines.push(date.toISOString());
@@ -57,7 +65,7 @@ function markdownMessage(message: Message, images: Map<string, string>): string 
   if (message.text) {
     const text = message.text.replace(/!\[((?:\\.|[^\]\\\n])*)\]\(cross-session-image:([a-f0-9]{32})\)/g, (_match, alt: string, id: string) => {
       const path = images.get(id);
-      return path ? "![" + alt + "](../" + path + ")" : alt + "（原图不可用）";
+      return path ? "![" + alt + "](../" + path + ")" : alt + labels.unavailable;
     });
     lines.push(text);
   }
@@ -65,21 +73,21 @@ function markdownMessage(message: Message, images: Map<string, string>): string 
     if (attachment.inline) continue;
     const path = attachment.imageId && images.get(attachment.imageId);
     if (path) lines.push("![" + attachment.name.replace(/[\[\]\\]/g, "\\$&") + "](../" + path + ")");
-    else lines.push("附件 " + attachment.name + (attachment.imageId ? "（原图不可用）" : " (" + attachment.type + ")"));
+    else lines.push(labels.attachment + " " + attachment.name + (attachment.imageId ? labels.unavailable : " (" + attachment.type + ")"));
   }
   for (const tool of message.tools) {
-    lines.push("### " + tool.name.replace(/\s+/g, " ") + (tool.failed ? "（失败）" : ""));
-    if (tool.input !== undefined) lines.push("输入", fenced(tool.input));
-    if (tool.output !== undefined) lines.push("结果", fenced(tool.output));
+    lines.push("### " + tool.name.replace(/\s+/g, " ") + (tool.failed ? labels.failed : ""));
+    if (tool.input !== undefined) lines.push(labels.input, fenced(tool.input));
+    if (tool.output !== undefined) lines.push(labels.output, fenced(tool.output));
   }
   for (const child of message.subagents ?? []) {
-    const body = ["### " + child.title.replace(/\s+/g, " "), ...child.messages.map((entry) => markdownMessage(entry, images))];
+    const body = ["### " + child.title.replace(/\s+/g, " "), ...child.messages.map((entry) => markdownMessage(entry, images, language))];
     lines.push(body.join("\n\n").split("\n").map((line) => "> " + line).join("\n"));
   }
   return lines.join("\n\n");
 }
 
-export function download(share: Share): Uint8Array<ArrayBuffer> {
+export function download(share: Share, language: Language = packageLanguage): Uint8Array<ArrayBuffer> {
   const entries: Record<string, Uint8Array> = {
     "share.json": strToU8(JSON.stringify(share, null, 2) + "\n"),
   };
@@ -96,7 +104,7 @@ export function download(share: Share): Uint8Array<ArrayBuffer> {
     const title = session.title.replace(/\s+/g, " ");
     const note = share.note ? "\n\n" + share.note.split("\n").map((line) => "> " + line).join("\n") : "";
     entries["sessions/" + filename] = strToU8(
-      "# " + title + "\n\n" + harnessNames[session.harness] + note + "\n\n" + session.messages.map((message) => markdownMessage(message, files)).join("\n\n") + "\n",
+      "# " + title + "\n\n" + harnessNames[session.harness] + note + "\n\n" + session.messages.map((message) => markdownMessage(message, files, language)).join("\n\n") + "\n",
     );
   }
   return zipSync(entries, { level: 6 });

@@ -12,6 +12,7 @@ import type { ReadSource } from "./common.js";
 import { key, object } from "./common.js";
 import { codexHistoryFile, codexRolloutFile, codexRolloutIds, loadCodexDetail, readCodexHistory } from "./codex-history.js";
 import { imageSource } from "../images.js";
+import type { ImageSource } from "../images.js";
 import { codexChildren, placeCodexChildren } from "./codex-relations.js";
 import { firstMessageHit, searchTerms, searchText } from "../search.js";
 import type { LocatedMessage } from "../search.js";
@@ -110,7 +111,7 @@ export class SourceIndex {
   private custom: SourceRoot[] = [];
   private data = new Map<string, Session>();
   private codexThreads = codexChildren(this.data);
-  private images = new Map<string, string>();
+  private images = new Map<string, ImageSource>();
   private lastOpened?: Session;
   private searchable = new Map<string, { text: string; messages: LocatedMessage[] }>();
   private lastScan = 0;
@@ -187,7 +188,7 @@ export class SourceIndex {
     return { ...session, messages: placeCodexChildren(session.messages, children, (child) => this.loadSession(child)) };
   }
 
-  image(id: string): string | undefined { return this.images.get(id); }
+  image(id: string): ImageSource | undefined { return this.images.get(id); }
 
   find(params = new URLSearchParams()): DiscoverResponse {
     const terms = searchTerms(params.get("q") ?? "");
@@ -233,6 +234,16 @@ export class SourceIndex {
     const next = new Map<string, Session>();
     const projected = (file: Found) => file.harness === "codex" && codexHistoryFile.test(basename(file.path));
     const candidates = pickDshGenerations(Array.from(files.values()));
+    // Prefer the SQLite transcript, but retain all of its rollout segments as image backups.
+    const rollouts = new Map<string, string[]>();
+    for (const file of candidates) {
+      if (file.harness !== "codex" || !codexRolloutFile.test(basename(file.path))) continue;
+      const id = codexRolloutIds(file.path)?.threadId;
+      if (!id) continue;
+      const segments = rollouts.get(id) ?? [];
+      segments.push(file.path);
+      rollouts.set(id, segments);
+    }
     const projectedIds = new Set<string>();
     for (const file of [...candidates.filter(projected), ...candidates.filter((file) => !projected(file))]) {
       try {
@@ -241,8 +252,10 @@ export class SourceIndex {
           const id = codexRolloutIds(filename)?.threadId;
           if (id && projectedIds.has("codex-" + key(id))) continue;
         }
-        const reader = projected(file) ? readCodexHistory : readers[file.harness];
-        const sessions = await reader(file.path, file.mtimeMs, (path, error) => report(file.harness, path, error));
+        const onIssue = (path: string, error: unknown) => report(file.harness, path, error);
+        const sessions = projected(file)
+          ? readCodexHistory(file.path, file.mtimeMs, onIssue, rollouts)
+          : await readers[file.harness](file.path, file.mtimeMs, onIssue);
         for (const session of sessions) {
           if (projected(file)) projectedIds.add(session.id);
           else if (projectedIds.has(session.id)) continue;
@@ -254,7 +267,7 @@ export class SourceIndex {
         report(file.harness, file.path, error);
       }
     }
-    const images = new Map<string, string>();
+    const images = new Map<string, ImageSource>();
     for (const session of next.values()) registerImages(images, session);
     this.images = images;
     this.lastOpened = undefined;
@@ -276,9 +289,11 @@ export class SourceIndex {
   }
 }
 
-function registerImages(images: Map<string, string>, session: Session): void {
+function registerImages(images: Map<string, ImageSource>, session: Session): void {
   for (const message of messageTree(session.messages)) for (const attachment of message.attachments) {
     const source = imageSource(attachment);
-    if (attachment.imageId && source) images.set(attachment.imageId, source);
+    if (!attachment.imageId || !source) continue;
+    // Keep the shared backup lookup and its result when reopening a projected session.
+    if (typeof images.get(attachment.imageId) !== "object") images.set(attachment.imageId, source);
   }
 }

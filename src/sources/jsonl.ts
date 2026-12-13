@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import { content, jsonLines, list, makeSession, object, readChatMessage, readJson, role, str, Timeline, timestamp, toolValue } from "./common.js";
 import type { Entry } from "./common.js";
 import { codexSpawnSource, recordCodexLaunch, rememberCodexOrigin } from "./codex-relations.js";
+import { codexUserContent } from "./codex-images.js";
 
 export function codexTitle(meta: Entry): string {
   const title = str(meta.name).trim() || str(meta.title).trim();
@@ -21,7 +22,7 @@ function codexMessage(timeline: Timeline, item: Entry, at?: number): void {
   if (type === "message") {
     const kind = role(item.role);
     if (!kind) return;
-    const value = content(item.content);
+    const value = content(kind === "user" ? codexUserContent(item.content) : item.content);
     const firstLine = value.text.trimStart().split("\n", 1)[0];
     if (kind === "user" && (/^<(environment_context|INSTRUCTIONS|app-context|permissions instructions|collaboration_mode)>$/.test(firstLine) ||
       /^# AGENTS\.md instructions/.test(firstLine))) return;
@@ -39,7 +40,7 @@ function codexMessage(timeline: Timeline, item: Entry, at?: number): void {
 export function codexEvent(timeline: Timeline, item: Entry, at?: number): void {
   if (recordCodexLaunch(timeline, item, at)) return;
   const type = str(item.type);
-  if (type === "userMessage") timeline.message("user", content(item.content), str(item.id), at);
+  if (type === "userMessage") timeline.message("user", content(codexUserContent(item.content)), str(item.id), at);
   if (type === "agentMessage") {
     const value = content(item.content ?? item.text);
     timeline.message("assistant", value, str(item.id), at);

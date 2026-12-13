@@ -1,4 +1,6 @@
 import type { Harness, Message, MessageLink, MessageLocation, Session, Share, Subagent } from "../../src/model.js";
+import { locateMessages } from "../../src/search.js";
+import { localizedLabel, t } from "./i18n.js";
 
 type Position = { ordinal: number; hasBody: boolean; previousBody: number; nextBody: number };
 type Branch = { id: string; title: string; messageId: string; at?: number; position: Position };
@@ -77,6 +79,13 @@ export function selectAll(previous: Map<string, Choice>, owner: Session): Map<st
   return next;
 }
 
+export function sessionFullySelected(selected: Map<string, Choice>, owner: Session): boolean {
+  for (const { location } of locateMessages(owner.messages)) {
+    if (!selected.has(choiceKey(owner.id, location))) return false;
+  }
+  return owner.messages.length > 0;
+}
+
 export function selectSubagents(previous: Map<string, Choice>, owner: Session, scope: Scope, index: number, checked: boolean): Map<string, Choice> {
   const next = new Map(previous);
   applySubagentChoices(next, owner, scope, index, checked);
@@ -142,10 +151,20 @@ export function contextIndices(scope: Scope, index: number): number[] {
   return [previousBody, nextBody].filter((value) => value >= 0);
 }
 
+// Keep the original message intact. Only use the request for labels and summaries.
+export function requestText(message: Message): string {
+  const text = message.text.trim();
+  if (message.role !== "user" || !/^# Files mentioned by the user:[ \t]*(?:\r?\n|$)/i.test(text)) return text;
+  const marker = /^#{1,3} My request(?: for Codex)?:[ \t]*/im.exec(text);
+  return marker ? text.slice(marker.index + marker[0].length).trim() : "";
+}
+
 export function messageLabel(message: Message): string {
-  const line = message.text.trim().split(/\r?\n/, 1)[0]
-    .replace(/!\[([^\]]*)\]\(cross-session-image:[a-f0-9]{32}\)/g, "$1").trim();
-  return line.slice(0, 120) || message.attachments[0]?.name || message.tools[0]?.name || "子代理活动";
+  const line = requestText(message).split(/\r?\n/, 1)[0]
+    .replace(/!\[([^\]]*)\]\(cross-session-image:[a-f0-9]{32}\)/g, "$1")
+    .replace(/^#{1,6}\s+/, "").replace(/^\*\*(.+)\*\*$/, "$1").trim();
+  return line.slice(0, 120) || localizedLabel(message.attachments[0]?.name || message.tools[0]?.name || "") ||
+    (message.role === "user" ? t("用户提问", "User prompt") : t("子代理活动", "Subagent activity"));
 }
 
 export function groupChoices(chosen: Map<string, Choice>): Choice[][] {
@@ -193,7 +212,7 @@ export function toShare(chosen: Map<string, Choice>): Share {
     }
     const messages = shareMessages(root);
     const first = messages.find(hasBody);
-    return { title: (first ? messageLabel(first) : choices[0].sessionTitle).slice(0, 160), harness: choices[0].harness, messages };
+    return { title: (first ? messageLabel(first) : localizedLabel(choices[0].sessionTitle)).slice(0, 160), harness: choices[0].harness, messages };
   });
-  return { version: 1, title: sessions.length === 1 ? sessions[0].title : "会话分享", sessions };
+  return { version: 1, title: sessions.length === 1 ? sessions[0].title : t("会话分享", "Shared sessions"), sessions };
 }
