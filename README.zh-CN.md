@@ -6,7 +6,7 @@
 
 **从不同 AI 会话里挑出关键消息，合成一条链接。**
 
-[English](README.md) · 简体中文 · [官网](https://cross-session.leanoatmeal2.chatgpt.site/?lang=zh) · [下载版本](https://github.com/YangBo2002/Cross-Session/releases) · [自托管指南](guide/setup.zh-CN.md)
+[English](README.md) · 简体中文 · [官网](https://yangbo2002.github.io/Cross-Session/?lang=zh) · [下载版本](https://github.com/YangBo2002/Cross-Session/releases) · [自托管指南](guide/setup.zh-CN.md)
 
 </div>
 

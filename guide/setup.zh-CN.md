@@ -115,3 +115,13 @@ npm run release:pack
 ```
 
 v0.1.19 会生成 `dist/release/cross-session-0.1.19-zh.tgz` 和 `dist/release/cross-session-0.1.19-en.tgz`。
+
+## 发布官网
+
+[GitHub Pages 官网](https://yangbo2002.github.io/Cross-Session/) 读取 `gh-pages` 分支的根目录。在 `main` 分支的 `website/` 目录维护网页，静态资源使用相对路径。提交并推送 `main` 的改动后，在仓库根目录执行以下命令发布网站。
+
+```sh
+git subtree push --prefix=website origin gh-pages
+```
+
+这条命令只发布静态网站。分享中转服务独立运行。

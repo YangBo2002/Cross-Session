@@ -115,3 +115,13 @@ npm run release:pack
 ```
 
 For v0.1.19, the output files are `dist/release/cross-session-0.1.19-en.tgz` and `dist/release/cross-session-0.1.19-zh.tgz`.
+
+## Publish the website
+
+[GitHub Pages](https://yangbo2002.github.io/Cross-Session/) serves the root of the `gh-pages` branch. Keep the site files in `website/` on `main` and use relative paths for assets. After committing and pushing the website changes on `main`, publish that directory from the repository root.
+
+```sh
+git subtree push --prefix=website origin gh-pages
+```
+
+This publishes only the static site. The sharing service runs independently.

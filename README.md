@@ -6,7 +6,7 @@
 
 **Pick messages from different AI sessions. Share them in one link.**
 
-English · [简体中文](README.zh-CN.md) · [Website](https://cross-session.leanoatmeal2.chatgpt.site/?lang=en) · [Releases](https://github.com/YangBo2002/Cross-Session/releases) · [Self-hosting](guide/setup.md)
+English · [简体中文](README.zh-CN.md) · [Website](https://yangbo2002.github.io/Cross-Session/?lang=en) · [Releases](https://github.com/YangBo2002/Cross-Session/releases) · [Self-hosting](guide/setup.md)
 
 </div>
 
